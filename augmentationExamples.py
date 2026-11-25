@@ -39,14 +39,15 @@ def denormalize(x):
 def make_grid(tiles, ncols, tile_size):
     # tiles: list of (label, [3, H, W] tensor in [0, 1])
     label_h = 20
+    gap = 8  # white space between images in the same row
     nrows = (len(tiles) + ncols - 1) // ncols
-    grid = Image.new('RGB', (ncols * tile_size, nrows * (tile_size + label_h)), 'white')
+    grid = Image.new('RGB', (ncols * tile_size + (ncols - 1) * gap, nrows * (tile_size + label_h)), 'white')
     draw = ImageDraw.Draw(grid)
     for i, (label, x) in enumerate(tiles):
         r, c = divmod(i, ncols)
         tile = TF.to_pil_image(x).resize((tile_size, tile_size))
-        grid.paste(tile, (c * tile_size, r * (tile_size + label_h) + label_h))
-        draw.text((c * tile_size + 4, r * (tile_size + label_h) + 4), label, fill='black')
+        grid.paste(tile, (c * (tile_size + gap), r * (tile_size + label_h) + label_h))
+        draw.text((c * (tile_size + gap) + 4, r * (tile_size + label_h) + 4), label, fill='black')
     return grid
 
 

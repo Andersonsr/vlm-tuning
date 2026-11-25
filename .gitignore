@@ -22,3 +22,5 @@ runTrainVarious.sh
 *__pycache__/
 *.pyc
 slurm-*.out
+*.md
+*.tex
