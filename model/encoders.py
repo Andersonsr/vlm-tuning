@@ -1,4 +1,5 @@
 from typing import Any
+import numpy as np
 import torch
 import clip
 import os
@@ -690,6 +691,39 @@ class CLIP(L.LightningModule):
             # per field (validation loader): batch-size weighted sums of val_metrics, and the number of samples
             self.val_sums = torch.zeros(len(self.geo_indices_val), len(self.val_metrics), device=self.device)
             self.val_counts = torch.zeros(len(self.geo_indices_val), device=self.device)
+            # per field: (image name, labels, image embedding) of this rank's samples, for the label retrieval metrics
+            self.val_items = [[] for _ in self.geo_indices_val]
+
+    def log_label_retrieval(self):
+        """Image retrieval by labels on the whole validation set of each field, as retrieval/image_retrieval.py: every
+        image queries the others, ranked by cosine similarity; exact-label R@1/5/10 and mAP, Jaccard-graded nDCG@10.
+        Logged as '<field>_img <metric>' and their mean over the fields 'mean_img <metric>' (e.g. 'mean_img mAP').
+        Images without labels of the field ('no info') are left out, as in the retrieval benchmarks."""
+        from retrieval.common import METRICS, jaccard_matrix, retrieval_metrics
+        means = {m: [] for m in METRICS}
+        for i, items in enumerate(self.val_items):
+            if self.trainer.world_size > 1:
+                gathered = [None] * self.trainer.world_size
+                torch.distributed.all_gather_object(gathered, items)
+                items = [item for rank in gathered for item in rank]
+            # the sampler repeats batches to even out the ranks: each image once
+            items = list({name: (labels, x) for name, labels, x in items}.values())
+            items = [(labels, x) for labels, x in items if labels != (('no info', True),)]
+            if len(items) < 2:
+                continue
+            label_sets = [{(k, v) for k, vs in labels for v in (vs if isinstance(vs, tuple) else (vs,))}
+                          for labels, _ in items]
+            keys = [repr(labels) for labels, _ in items]
+            embeddings = np.stack([x for _, x in items])
+            out = retrieval_metrics(embeddings, keys, jaccard_matrix(label_sets))
+            field = GEO_INDICES[self.geo_indices_val[i]]
+            for m in METRICS:
+                if not np.isnan(out[m]):
+                    self.log(f'{field}_img {m}', out[m], sync_dist=False)
+                    means[m].append(out[m])
+        for m, values in means.items():
+            if values:
+                self.log(f'mean_img {m}', float(np.mean(values)), sync_dist=False)
 
     def log_val(self, prefix, dataloader_idx, metric, value, bs):
         self.log(f'{prefix}{metric}', value, sync_dist=True, add_dataloader_idx=False, batch_size=bs)
@@ -699,6 +733,7 @@ class CLIP(L.LightningModule):
     def on_validation_epoch_end(self):
         if not self.multi_val or self.val_sums is None:
             return
+        self.log_label_retrieval()
         # all ranks' batches, then each field's mean and the mean over the fields (each field weighs the same)
         sums = self.trainer.strategy.reduce(self.val_sums, reduce_op='sum')
         counts = self.trainer.strategy.reduce(self.val_counts, reduce_op='sum')
@@ -733,6 +768,9 @@ class CLIP(L.LightningModule):
             bs = text_features.shape[0]
             # one vector per image for the distances (DualEncoder 'max' pooling gives [n, k, d], one per query)
             pooled_image = pool_queries(image_features)
+            if self.multi_val and 'labels' in batch:
+                self.val_items[dataloader_idx] += list(zip(batch['image_name'], batch['labels'],
+                                                           pooled_image.float().cpu().numpy()))
             image_centroid = pooled_image.mean(dim=0)
             texts_centroid = text_features.mean(dim=0)
 
