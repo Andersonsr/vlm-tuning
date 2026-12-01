@@ -5,7 +5,6 @@ from PIL import Image
 import os
 from random import randint
 import torch
-from model.createModel import createModel
 from omegaconf import OmegaConf 
 import torch.distributed as dist
 import torch

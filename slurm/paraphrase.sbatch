@@ -5,7 +5,7 @@
 #   sbatch slurm/paraphrase.sbatch --limit 20 --fields 1          # quick test: 20 composition captions
 # Qwen/Qwen3-32B is read from the HuggingFace cache (HF_HOME), offline. ANNOTATION (default the v4 train csv) gives
 # the captions, OUTPUT (default $PROJECT_HOME/data/Dataset/v4/paraphrases.json) the result, used in training with
-# --paraphrases <OUTPUT>. Extra arguments go to paraphraseCaptions.py. Needs vllm in the cap env.
+# --paraphrases <OUTPUT>. Extra arguments go to paraphraseCaptions.py. Runs in the vllm env.
 #SBATCH --job-name=paraphrase
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -19,7 +19,7 @@
 
 set -eo pipefail
 . ~/.bashrc
-conda activate cap
+conda activate vllm  # vllm, pandas, omegaconf, pillow (vllm pins its own torch, kept apart from cap)
 export TOKENIZERS_PARALLELISM=false
 export PYTHONUNBUFFERED=1
 export HF_HUB_OFFLINE=1  # the weights are in the HF cache

@@ -1,0 +1,47 @@
+# vlm-tuning requirements (python 3.12). Versions are lower bounds; the comments give the versions it was tested with.
+# Install torch first from the index of your CUDA version, e.g.
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+#   pip install -r requirements.txt
+# Not installed by pip:
+#   LongCLIP/         clone of https://github.com/beichenzbc/Long-CLIP in the repo root (model.encoders imports it)
+#   perception_models clone of https://github.com/facebookresearch/perception_models (retrieval/vision_encoders.py
+#                     --models pe, given with --pe_repo)
+#   DINOv3 / DINO-TXT code comes from torch.hub (facebookresearch/dinov3), the weights from $CLUSTER_HOME/cache
+#   vllm              only for paraphraseCaptions.py, in its own env (it pins its own torch): pip install vllm pandas
+
+# core: training (trainLight.py, trainTwoStage.py) and models
+torch>=2.1                   # 2.12.0
+torchvision>=0.16            # 0.27.0
+lightning>=2.2               # 2.6.6
+omegaconf>=2.3               # 2.3.0
+transformers>=4.40           # 5.9.0 (text_retrieval.py jina models need 4.x)
+peft>=0.10                   # 0.19.1
+open_clip_torch>=2.24        # 3.3.0
+torchmetrics>=1.0            # 1.9.0
+huggingface_hub>=0.20        # 1.16.1
+wandb>=0.16                  # 0.30.0
+numpy>=1.26                  # 2.3.5
+pandas>=2.0                  # 2.3.3
+pillow>=10.0                 # 12.0.0
+tqdm                         # 4.67.1
+ftfy                         # 6.3.1 (CLIP / DINO-TXT tokenizers)
+regex                        # 2026.5.9
+einops                       # 0.8.2 (remote-code models)
+git+https://github.com/openai/CLIP.git                 # import clip
+git+https://github.com/Baijiong-Lin/LoRA-Torch.git      # import loratorch
+
+# optional
+deepspeed                    # train.strategy deepspeed_*, consolidate.py
+opencv-python-headless       # 4.14 (dataset.nlm_aug)
+
+# evaluation, retrieval and plots
+scikit-learn>=1.3            # 1.7.2
+scipy>=1.11                  # 1.16.3
+matplotlib>=3.7              # 3.10.6
+seaborn>=0.13                # 0.13.2
+openpyxl>=3.1                # 3.1.5 (pandas excel files)
+python-docx>=1.1             # 1.2.0 (retrieval/examples_docx.py)
+
+# dataset preparation (dataset/download_cc3m.py, dataset/parse_coco.py)
+img2dataset                  # 1.47.0
+pycocotools
