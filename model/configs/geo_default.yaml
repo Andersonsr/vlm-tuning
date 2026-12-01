@@ -63,8 +63,9 @@ dataset:
   spectral_aug: false # equalization, contrast stretch, sharpen, dichromacy, color cast, vignette, brightness (train only)
   p_spectral: 0.8 # probability of applying one of the spectral augmentations when spectral_aug is enabled
   nlm_aug: false # NLM denoising with probability 0.1, slow and needs opencv (train only)
-  paraphrases: null # json of paraphraseCaptions.py: captions replaced by a paraphrase with probability p_paraphrase (train only)
-  p_paraphrase: 0.5
+  text_aug: [] # text augmentation types (train only): swap (caption of another slide with the same labels), paraphrase (a paraphrase from dataset.paraphrases)
+  text_aug_p: 0.5 # probability of augmenting a caption, by one of the enabled types picked at random
+  paraphrases: null # json of paraphraseCaptions.py, for the paraphrase type
   geo_index: [1] # {0: 'classification', 1: 'composition', 2: 'texture', 3: 'porosity', 4:'diagenesis'}
   geo_index_val: [1] # {0: 'classification', 1: 'composition', 2: 'texture', 3: 'porosity', 4:'diagenesis'}
   geo_group: [2, 3] # user groups 

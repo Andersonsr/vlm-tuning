@@ -33,8 +33,8 @@ from lightning.pytorch.strategies import DeepSpeedStrategy
 from torch.utils.data import DataLoader, ConcatDataset
 
 import trainLight
-from trainLight import build_parser, run_config, resume_checkpoint, newest_checkpoint, is_rank_zero, save_config
-from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes, load_paraphrases
+from trainLight import build_parser, run_config, resume_checkpoint, newest_checkpoint, is_rank_zero, save_config, text_aug_options
+from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes
 from dataset.cc3m import CC3MDataset
 from model.encoders import crop_transform, is_head
 from model.createModel import createModel, read_state_dict
@@ -88,9 +88,8 @@ def build_loaders(conf, model):
     spectral_aug = getattr(conf.dataset, 'spectral_aug', False)
     nlm_aug = getattr(conf.dataset, 'nlm_aug', False)
     p_spectral = getattr(conf.dataset, 'p_spectral', 0.8)
-    p_paraphrase = getattr(conf.dataset, 'p_paraphrase', 0.5)
     for idx in conf.dataset.geo_index:
-        paraphrases = load_paraphrases(getattr(conf.dataset, 'paraphrases', None), idx)
+        text_aug = text_aug_options(conf, idx)
         train_datasets.append(GeoDataset(
             conf.dataset.root,
             conf.dataset.train_annotation,
@@ -101,8 +100,7 @@ def build_loaders(conf, model):
             size=conf.dataset.resolutions[-1],
             randomImage=True,
             larger=True,
-            paraphrases=paraphrases,
-            p_paraphrase=p_paraphrase,
+            **text_aug,
         ))
         if conf.dataset.multiresolution:
             train_datasets.append(GeoDataset(
@@ -115,8 +113,7 @@ def build_loaders(conf, model):
                 size=conf.dataset.resolutions[-1],
                 randomImage=True,
                 larger=False,
-                paraphrases=paraphrases,
-                p_paraphrase=p_paraphrase,
+                **text_aug,
             ))
 
     if len(train_datasets) > 1:

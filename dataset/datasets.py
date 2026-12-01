@@ -32,6 +32,9 @@ def normalizeObj(obj):
     )
 
 
+TEXT_AUGMENTATIONS = ('swap', 'paraphrase')
+
+
 def load_paraphrases(path, geo_idx):
     """Paraphrases of one field's captions from paraphraseCaptions.py, {caption: [paraphrases]}; None without a path."""
     if not path:
@@ -188,13 +191,24 @@ class GeoDataset(Dataset):
                  return_labels=True,
                  size=256,
                  larger=True,
+                 text_aug=(),
+                 text_aug_p=0.5,
                  paraphrases=None,
-                 p_paraphrase=0.5,
                  ):
-        # paraphrases: {caption: [paraphrases]} (load_paraphrases); each sample's caption is replaced by one of its
-        # paraphrases with probability p_paraphrase (training only)
+        # text augmentation (training only): with probability text_aug_p the caption is replaced, by one of the enabled
+        # types (text_aug) picked at random among those available for the sample:
+        #   swap        the caption of another slide with the same labels (of this field)
+        #   paraphrase  a paraphrase of the caption, paraphrases: {caption: [paraphrases]} (load_paraphrases)
+        unknown = set(text_aug) - set(TEXT_AUGMENTATIONS)
+        if unknown:
+            raise ValueError(f'unknown text augmentation {sorted(unknown)}, choose from {TEXT_AUGMENTATIONS}')
+        if 'paraphrase' in text_aug and paraphrases is None:
+            raise ValueError('the paraphrase text augmentation needs the paraphrases file (dataset.paraphrases)')
+        if 'swap' in text_aug and not return_labels:
+            raise ValueError('the swap text augmentation needs the labels (return_labels=True)')
+        self.text_aug = tuple(text_aug)
+        self.text_aug_p = text_aug_p
         self.paraphrases = paraphrases
-        self.p_paraphrase = p_paraphrase
 
         data = pd.read_csv(os.path.join(annotationFile))
   
@@ -243,6 +257,12 @@ class GeoDataset(Dataset):
             codes, self.categories  =  pd.factorize(data['labels'], sort=True)
             self.classes = codes.tolist()
 
+            # distinct captions of each label set, for the swap augmentation
+            self.label_texts = {}
+            for text, labels in zip(self.texts, self.labels):
+                self.label_texts.setdefault(labels, {})[text] = None
+            self.label_texts = {labels: list(texts) for labels, texts in self.label_texts.items()}
+
         self.preprocess = preprocess
         self.tokenizer = tokenizer
         self.random = randomImage
@@ -255,8 +275,8 @@ class GeoDataset(Dataset):
         k = randint(0, len(self.images[index])-1) if self.random else 0 # random image
         name = os.path.join(self.root, '{}.png'.format(self.images[index][k])) 
         text = self.texts[index] # index could be 0 instead of random
-        if self.paraphrases and random.random() < self.p_paraphrase:
-            text = random.choice(self.paraphrases.get(' '.join(text.split())) or [text])
+        if self.text_aug and random.random() < self.text_aug_p:
+            text = self.augment_text(index, text)
 
         payload =  {
             'image': self.preprocess([name]).squeeze(0),
@@ -268,8 +288,24 @@ class GeoDataset(Dataset):
         if self.return_labels:
             payload['labels'] = self.labels[index]
             payload['class'] = self.classes[index]
-            
+
         return payload
+
+    def augment_text(self, index, text):
+        """A caption from one of the enabled augmentation types, picked at random among the types this sample has
+        candidates for (other slides with its labels, paraphrases of its caption); the caption itself if none."""
+        options = {}
+        if 'swap' in self.text_aug:
+            others = [t for t in self.label_texts[self.labels[index]] if t != text]
+            if others:
+                options['swap'] = others
+        if 'paraphrase' in self.text_aug:
+            paraphrases = self.paraphrases.get(' '.join(text.split()))
+            if paraphrases:
+                options['paraphrase'] = paraphrases
+        if not options:
+            return text
+        return random.choice(options[random.choice(list(options))])
 
     def collate(self, batch):
         data = {}
