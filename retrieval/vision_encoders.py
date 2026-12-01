@@ -21,6 +21,8 @@ Encoders (--models), the image embedding of each:
     pe        PE-Core-L14-336 (perception_models: --pe_repo, a clone of github.com/facebookresearch/perception_models),
               attention-pooled projected embedding
     radio     nvidia/C-RADIOv3-L (transformers, trust_remote_code), summary
+    fossil    this project's DINOv3 SSL checkpoint (encoder config --fossil_config, default encoders/fossil.yaml: its
+              encoder.weight_path and encoder.branch), loaded as in image_retrieval.py (baselines.Fossil), CLS token
 Weights are downloaded from the HuggingFace hub on the first run (HF_HOME for the cache).
 
 Usage (from vlm-tuning):
@@ -160,7 +162,17 @@ class Radio(nn.Module):
         return summary
 
 
-ENCODERS = {'dinov3': Dinov3, 'siglip2': Siglip2, 'pe': PECore, 'radio': Radio}
+class Fossil(nn.Module):
+    def __init__(self, args):
+        super().__init__()
+        from baselines import Fossil as SSLBackbone
+        self.model = SSLBackbone(OmegaConf.load(args.fossil_config).encoder)
+
+    def forward(self, x):
+        return self.model(TF.normalize(x, IMAGENET_MEAN, IMAGENET_STD), return_grid=False)
+
+
+ENCODERS = {'dinov3': Dinov3, 'siglip2': Siglip2, 'pe': PECore, 'radio': Radio, 'fossil': Fossil}
 
 
 @torch.no_grad()
@@ -183,6 +195,8 @@ if __name__ == '__main__':
     parser.add_argument('--fields', nargs='+', type=int, default=[1, 2, 3, 4], help=f'geo indices {GEO_INDICES}')
     parser.add_argument('--models', nargs='+', default=list(ENCODERS), choices=list(ENCODERS))
     parser.add_argument('--pe_repo', default=None, help='clone of perception_models (if not installed)')
+    parser.add_argument('--fossil_config', default=os.path.join(HERE, 'encoders', 'fossil.yaml'),
+                        help='encoder config of the fossil model (encoder.weight_path, encoder.branch)')
     parser.add_argument('--random', action='store_true', help='add a random-embedding baseline')
     parser.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     parser.add_argument('--batch_size', default=32, type=int)
@@ -244,6 +258,9 @@ if __name__ == '__main__':
                 'geo_group': list(conf.dataset.geo_group), 'resolutions': list(conf.dataset.resolutions),
                 'models': {'dinov3': DINOV3_ID, 'siglip2': SIGLIP2_ID, 'pe': PE_CONFIG, 'radio': RADIO_ID},
                 'bf16': args.bf16}
+    if 'fossil' in args.models:
+        fossil = OmegaConf.load(args.fossil_config).encoder
+        settings['models']['fossil'] = {'weight_path': fossil.weight_path, 'branch': fossil.get('branch') or 'teacher'}
     runs = load_runs(out)
     runs.append({'time': datetime.now().isoformat(timespec='seconds'), 'settings': settings, 'results': results})
     tmp = out + '.tmp'

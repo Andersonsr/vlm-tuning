@@ -186,8 +186,9 @@ def build_parser():
     parser.add_argument('--requeue', action='store_true', default=False,
                         help='for (re)queued slurm jobs: resume <output_dir>/<name> as --resume does if it has a saved '
                              'config, else start it from scratch')
-    parser.add_argument('--set', nargs='+', default=[], metavar='KEY=VALUE',
-                        help='overwrite any config entry, e.g. --set model.aligner.vision=mlp model.lora.apply=true')
+    parser.add_argument('--set', nargs='+', action='extend', default=[], metavar='KEY=VALUE',
+                        help='overwrite any config entry, e.g. --set model.aligner.vision=mlp model.lora.apply=true '
+                             '(may be repeated)')
     parser.add_argument('--name', type=str, default=None, help='run name, folder under output_dir (name)')
     parser.add_argument('--nnodes', type=int, default=None, help='number of nodes (train.nnodes)')
     parser.add_argument('--gpus', type=int, default=None, help='gpus per node (train.gpus)')
