@@ -34,7 +34,7 @@ from omegaconf import OmegaConf
 from lightning.pytorch import seed_everything
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import METRICS, image_path, jaccard_matrix, normalize_labels, ranking_metrics  # noqa: E402
+from common import METRICS, image_path, jaccard_matrix, load_samples, normalize_labels, ranking_metrics  # noqa: E402
 from vlm_run import encode_images, encode_texts, load_run, pairwise_similarity, run_name  # noqa: E402
 from dataset.datasets import GEO_INDICES  # noqa: E402
 
@@ -46,8 +46,7 @@ def load_items(path, root, campos, groups=None, min_size=None):
     :return: images {campo: [dict(image, slide, key, labels)]}, texts {campo: [dict(text, slides, key, labels)]} and
         the number of images skipped for being smaller than min_size
     """
-    with open(path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
+    data = load_samples(path)
     images, texts, small = defaultdict(dict), defaultdict(dict), set()
     for sample in data:
         campo = sample.get('campo')

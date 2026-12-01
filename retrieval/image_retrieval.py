@@ -50,7 +50,7 @@ from PIL import Image, ImageFile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import (METRICS, image_path, jaccard_matrix, normalize_labels, retrieval_metrics,  # noqa: E402
+from common import (METRICS, image_path, jaccard_matrix, load_samples, normalize_labels, retrieval_metrics,  # noqa: E402
                     similarity_metrics)
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -61,8 +61,7 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True
 def load_items(path, root, campos=None, groups=None, min_size=None):
     """Distinct (image, labels) pairs per campo: {campo: [dict(image, slide, key, labels)]}, and the number of images
     skipped for being smaller than min_size."""
-    with open(path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
+    data = load_samples(path)
     seen, items, small = set(), defaultdict(list), set()
     for sample in data:
         campo = sample.get('campo')

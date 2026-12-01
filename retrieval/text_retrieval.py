@@ -38,7 +38,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import KS, jaccard_matrix, normalize_labels, retrieval_metrics  # noqa: E402,F401
+from common import KS, jaccard_matrix, load_samples, normalize_labels, retrieval_metrics  # noqa: E402,F401
 
 # name -> (model id, pooling, prefix); pooling: mean, cls or last (last non-padding token, decoder embedders)
 PRESETS = {
@@ -60,8 +60,7 @@ PRESETS = {
 
 def load_items(path, campos=None):
     """Distinct (description, labels) pairs per campo: {campo: [(text, label key, label set)]}."""
-    with open(path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
+    data = load_samples(path)
     seen, items = set(), defaultdict(list)
     for sample in data:
         campo = sample.get('campo')

@@ -8,12 +8,20 @@ Every distinct combination of labels of a description type (campo) is a class:
     graded    nDCG@10 with relevance = Jaccard overlap of the two label sets (as (category, value) pairs), so items
               sharing most labels count too; every item is a query.
 """
+import json
 import os
 
 import numpy as np
 
 KS = (1, 5, 10)
 METRICS = ('R@1', 'R@5', 'R@10', 'mAP', 'nDCG@10')
+
+
+def load_samples(path):
+    """Samples of a split json: a list of samples, or a dict of them keyed by index ({"0": {...}, ...})."""
+    with open(path, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    return list(data.values()) if isinstance(data, dict) else data
 
 
 def normalize_labels(labels):
