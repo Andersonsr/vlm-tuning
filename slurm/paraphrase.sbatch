@@ -3,8 +3,8 @@
 # vlm-tuning root:
 #   sbatch slurm/paraphrase.sbatch
 #   sbatch slurm/paraphrase.sbatch --limit 20 --fields 1          # quick test: 20 composition captions
-# MODEL (default $CLUSTER_HOME/models/Qwen3-32B) is the local folder of the weights, ANNOTATION (default the v4 train
-# csv) the captions, OUTPUT (default $PROJECT_HOME/data/Dataset/v4/paraphrases.json) the result, used in training with
+# Qwen/Qwen3-32B is read from the HuggingFace cache (HF_HOME), offline. ANNOTATION (default the v4 train csv) gives
+# the captions, OUTPUT (default $PROJECT_HOME/data/Dataset/v4/paraphrases.json) the result, used in training with
 # --paraphrases <OUTPUT>. Extra arguments go to paraphraseCaptions.py. Needs vllm in the cap env.
 #SBATCH --job-name=paraphrase
 #SBATCH --nodes=1
@@ -22,16 +22,14 @@ set -eo pipefail
 conda activate cap
 export TOKENIZERS_PARALLELISM=false
 export PYTHONUNBUFFERED=1
-export HF_HUB_OFFLINE=1  # the weights are local
+export HF_HUB_OFFLINE=1  # the weights are in the HF cache
 set -u
 
-CLUSTER_HOME=${CLUSTER_HOME:?set CLUSTER_HOME in the cap env}
 PROJECT_HOME=${PROJECT_HOME:?set PROJECT_HOME in the cap env}
-MODEL=${MODEL:-$CLUSTER_HOME/models/Qwen3-32B}
 ANNOTATION=${ANNOTATION:-$PROJECT_HOME/data/Dataset/v4/train.csv}
 OUTPUT=${OUTPUT:-$PROJECT_HOME/data/Dataset/v4/paraphrases.json}
 
 mkdir -p logs
-echo "$(date) job $SLURM_JOB_ID model=$MODEL annotation=$ANNOTATION output=$OUTPUT"
+echo "$(date) job $SLURM_JOB_ID annotation=$ANNOTATION output=$OUTPUT"
 
-python paraphraseCaptions.py --model "$MODEL" --annotation "$ANNOTATION" --output "$OUTPUT" "$@"
+python paraphraseCaptions.py --annotation "$ANNOTATION" --output "$OUTPUT" "$@"
