@@ -33,6 +33,14 @@ def normalizeObj(obj):
     )
 
 
+def load_paraphrases(path, geo_idx):
+    """Paraphrases of one field's captions from paraphraseCaptions.py, {caption: [paraphrases]}; None without a path."""
+    if not path:
+        return None
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)['fields'].get(GEO_INDICES[geo_idx], {})
+
+
 def share_classes(datasets):
     """Renumbers the classes of GeoDatasets with one shared numbering, the same (field, labels) gets the same class in
     all of them. Each dataset numbers its own classes from 0, so batches of different datasets (the batches of the
@@ -181,8 +189,14 @@ class GeoDataset(Dataset):
                  return_labels=True,
                  size=256,
                  larger=True,
+                 paraphrases=None,
+                 p_paraphrase=0.5,
                  ):
-        
+        # paraphrases: {caption: [paraphrases]} (load_paraphrases); each sample's caption is replaced by one of its
+        # paraphrases with probability p_paraphrase (training only)
+        self.paraphrases = paraphrases
+        self.p_paraphrase = p_paraphrase
+
         data = pd.read_csv(os.path.join(annotationFile))
   
         self.return_labels = return_labels   
@@ -242,6 +256,8 @@ class GeoDataset(Dataset):
         k = randint(0, len(self.images[index])-1) if self.random else 0 # random image
         name = os.path.join(self.root, '{}.png'.format(self.images[index][k])) 
         text = self.texts[index] # index could be 0 instead of random
+        if self.paraphrases and random.random() < self.p_paraphrase:
+            text = random.choice(self.paraphrases.get(' '.join(text.split())) or [text])
 
         payload =  {
             'image': self.preprocess([name]).squeeze(0),

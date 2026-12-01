@@ -8,7 +8,9 @@ requeue). DINOtxt with peft LoRA, or DualEncoder.
            (model.transformer.head). DualEncoder: its aligner heads (vision_head, text_head; qformer, mlp or linear),
            plus DINO-TXT's vision head when vision.type is dinotxt and vision.train_head is true, as DualEncoder sets.
   stage 2: starts from the best stage 1 heads, adds LoRA (model.lora; DualEncoder: on the towers of lora.encoder) and
-           trains the LoRA layers and the heads for train.epochs epochs at train.learning_rate.
+           trains the LoRA layers and the heads for train.epochs epochs at train.learning_rate (heads:
+           train.optimizer.head_lr, if set). train.stage2.freeze_heads (--stage2_freeze_heads) keeps the heads frozen
+           (still saved in the checkpoints; not with deepspeed).
 
 The stage 1 run is saved in <output_dir>/<name>/stage1 (its own config.yaml, checkpoints and wandb run <name>-stage1),
 stage 2 in <output_dir>/<name>, so the evaluation scripts read the final model from the run folder as for trainLight.
@@ -32,7 +34,7 @@ from torch.utils.data import DataLoader, ConcatDataset
 
 import trainLight
 from trainLight import build_parser, run_config, resume_checkpoint, newest_checkpoint, is_rank_zero, save_config
-from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes
+from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes, load_paraphrases
 from dataset.cc3m import CC3MDataset
 from model.encoders import crop_transform, is_head
 from model.createModel import createModel, read_state_dict
@@ -41,6 +43,8 @@ from model.createModel import createModel, read_state_dict
 trainLight.DEFAULTS['train']['stage1'] = {'epochs': 10, 'learning_rate': None}
 trainLight.OPTION_KEYS['stage1_epochs'] = 'train.stage1.epochs'
 trainLight.OPTION_KEYS['stage1_lr'] = 'train.stage1.learning_rate'
+trainLight.DEFAULTS['train']['stage2'] = {'freeze_heads': False}
+trainLight.OPTION_KEYS['stage2_freeze_heads'] = 'train.stage2.freeze_heads'
 
 
 def build_loaders(conf, model):
@@ -84,7 +88,9 @@ def build_loaders(conf, model):
     spectral_aug = getattr(conf.dataset, 'spectral_aug', False)
     nlm_aug = getattr(conf.dataset, 'nlm_aug', False)
     p_spectral = getattr(conf.dataset, 'p_spectral', 0.8)
+    p_paraphrase = getattr(conf.dataset, 'p_paraphrase', 0.5)
     for idx in conf.dataset.geo_index:
+        paraphrases = load_paraphrases(getattr(conf.dataset, 'paraphrases', None), idx)
         train_datasets.append(GeoDataset(
             conf.dataset.root,
             conf.dataset.train_annotation,
@@ -95,6 +101,8 @@ def build_loaders(conf, model):
             size=conf.dataset.resolutions[-1],
             randomImage=True,
             larger=True,
+            paraphrases=paraphrases,
+            p_paraphrase=p_paraphrase,
         ))
         if conf.dataset.multiresolution:
             train_datasets.append(GeoDataset(
@@ -107,6 +115,8 @@ def build_loaders(conf, model):
                 size=conf.dataset.resolutions[-1],
                 randomImage=True,
                 larger=False,
+                paraphrases=paraphrases,
+                p_paraphrase=p_paraphrase,
             ))
 
     if len(train_datasets) > 1:
@@ -188,6 +198,20 @@ def train_heads_too(model):
     for name, param in model.named_parameters():
         if is_head(name):
             param.requires_grad = True
+
+
+def freeze_heads(model):
+    """Stage 2 with train.stage2.freeze_heads: the stage 1 heads stay fixed (LoRA layers inside a head still train).
+    The checkpoints keep only trainable weights, so the frozen heads are added to them."""
+    for name, param in model.named_parameters():
+        if is_head(name) and 'lora_' not in name:
+            param.requires_grad = False
+    base = model.lora_state_dict
+
+    def with_heads(state_dict=None):
+        state_dict = model.state_dict() if state_dict is None else state_dict
+        return {**base(state_dict), **{k: v for k, v in state_dict.items() if is_head(k)}}
+    model.lora_state_dict = with_heads
 
 
 def canonical(name):
@@ -276,6 +300,8 @@ if __name__ == '__main__':
     parser = build_parser()
     parser.add_argument('--stage1_epochs', type=int, default=None, help='epochs of stage 1, heads only (train.stage1.epochs)')
     parser.add_argument('--stage1_lr', type=float, default=None, help='learning rate of stage 1 (train.stage1.learning_rate, null: train.learning_rate)')
+    parser.add_argument('--stage2_freeze_heads', action='store_true', default=None,
+                        help='keep the stage 1 heads frozen in stage 2 (train.stage2.freeze_heads)')
     args = parser.parse_args()
 
     conf, run_dir, resume = run_config(args)
@@ -286,6 +312,9 @@ if __name__ == '__main__':
         raise ValueError('two-stage training of DINOtxt needs model.lora.lib=peft and model.vision_head_only=false')
     if family not in ('DINOtxt', 'DualEncoder'):
         raise ValueError(f'two-stage training supports DINOtxt and DualEncoder, not {family}')
+    if conf.train.stage2.freeze_heads and str(conf.train.strategy).startswith('deepspeed'):
+        # deepspeed writes its own checkpoints without the frozen parameters: the frozen heads would be lost
+        raise ValueError('train.stage2.freeze_heads does not work with deepspeed: use ddp')
     if resume_checkpoint(args):
         raise ValueError('--resume <checkpoint> is not supported: give the run folder, the stage is found from it')
     print(f"run {conf.name}: {'resumed' if resume else 'new, config ' + args.config}")
@@ -332,7 +361,10 @@ if __name__ == '__main__':
     print('stage 2: LoRA + projection heads')
     model = createModel(conf2)
     load_stage1_heads(model, stage1_best)
-    train_heads_too(model)
+    if conf.train.stage2.freeze_heads:
+        freeze_heads(model)
+    else:
+        train_heads_too(model)
     print_trainable(model)
     if train_loader is None:
         train_loader, val_loader = build_loaders(conf, model)

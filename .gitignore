@@ -24,3 +24,4 @@ runTrainVarious.sh
 slurm-*.out
 *.md
 *.tex
+retrieval/val.csv

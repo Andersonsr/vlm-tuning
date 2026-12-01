@@ -4,7 +4,7 @@ import inspect
 import os
 import uuid
 from collections import defaultdict
-from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes
+from dataset.datasets import CaptionDataset, GeoDataset, GEO_INDICES, DistributedSingleDatasetBatchSampler, share_classes, load_paraphrases
 from dataset.cc3m import CC3MDataset
 from model.encoders import resize_transform, crop_transform
 import lightning as L
@@ -47,7 +47,7 @@ DEFAULTS = {
     'train': {'nnodes': 1, 'gpus': 1, 'accelerator': 'gpu', 'strategy': 'auto', 'init_weights': None,
               'optimizer': OPTIMIZER_DEFAULTS},
     'dataset': {'multiresolution': False, 'geometric_aug': False, 'spectral_aug': False, 'p_spectral': 0.8,
-                'nlm_aug': False, 'num_workers': 8},
+                'nlm_aug': False, 'num_workers': 8, 'paraphrases': None, 'p_paraphrase': 0.5},
 }
 
 # command line option -> config entry it sets (the options are shortcuts for --set)
@@ -74,6 +74,8 @@ OPTION_KEYS = {
     'spectral_aug': 'dataset.spectral_aug',
     'p_spectral': 'dataset.p_spectral',
     'nlm_aug': 'dataset.nlm_aug',
+    'paraphrases': 'dataset.paraphrases',
+    'p_paraphrase': 'dataset.p_paraphrase',
 }
 
 
@@ -199,6 +201,8 @@ def build_parser():
     parser.add_argument('--spectral_aug', action='store_true', default=None, help='equalization, contrast, sharpen, dichromacy, color cast, vignette, brightness in training (dataset.spectral_aug)')
     parser.add_argument('--p_spectral', type=float, default=None, help='probability of a spectral augmentation (dataset.p_spectral)')
     parser.add_argument('--nlm_aug', action='store_true', default=None, help='NLM denoising augmentation in training, slow, needs opencv (dataset.nlm_aug)')
+    parser.add_argument('--paraphrases', type=str, default=None, help='json of paraphraseCaptions.py: caption paraphrases in training (dataset.paraphrases)')
+    parser.add_argument('--p_paraphrase', type=float, default=None, help='probability of replacing a caption by a paraphrase (dataset.p_paraphrase)')
     return parser
 
 
@@ -280,7 +284,9 @@ if __name__ == '__main__':
         spectral_aug = getattr(conf.dataset, 'spectral_aug', False)
         nlm_aug = getattr(conf.dataset, 'nlm_aug', False)
         p_spectral = getattr(conf.dataset, 'p_spectral', 0.8)
+        p_paraphrase = getattr(conf.dataset, 'p_paraphrase', 0.5)
         for idx in conf.dataset.geo_index:
+            paraphrases = load_paraphrases(getattr(conf.dataset, 'paraphrases', None), idx)
 
             train_dataset = GeoDataset(
                 conf.dataset.root, 
@@ -292,6 +298,8 @@ if __name__ == '__main__':
                 size= conf.dataset.resolutions[-1], # larger than 2nd dim
                 randomImage=True,
                 larger=True,
+                paraphrases=paraphrases,
+                p_paraphrase=p_paraphrase,
                 )
             train_datasets.append(train_dataset)
 
@@ -305,7 +313,9 @@ if __name__ == '__main__':
                     idx,
                     size= conf.dataset.resolutions[-1], 
                     randomImage=True,
-                    larger=False    
+                    larger=False,
+                    paraphrases=paraphrases,
+                    p_paraphrase=p_paraphrase,
                     )
                 train_datasets.append(train_dataset)
             
